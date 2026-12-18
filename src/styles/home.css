@@ -105,8 +105,10 @@
   border-top:1px solid var(--rule);
   background:var(--paper);
 }
+/* One window to hold the cards, plus the short hold across which the second card arrives
+   (THESIS_SCROLL.hold in scripts/thesis-pace.mjs). The first is complete before the hold begins. */
 .thesis-section.thesis-enhanced {
-  height:275svh;
+  height:160svh;
 }
 .thesis-sticky {
   max-width:1420px;
@@ -228,11 +230,43 @@
   .home-page .building-enhanced .building-copy { padding-top:0; }
   .home-page .building-enhanced .depth-choices { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:8px; }
   .home-page .building-enhanced .depth-choice { flex-direction:column; justify-content:center; align-items:flex-start; min-height:58px; padding:6px; gap:3px; }
-  .home-page .building-enhanced .depth-choice .depth-choice-number { width:auto; font-size:10px; }
+  .home-page .building-enhanced .depth-choice .depth-choice-number { width:auto; font-size:11px; }
   .home-page .building-enhanced .depth-choice .depth-choice-label { font-size:11px; line-height:1.2; }
   .home-page .building-enhanced .depth-panels { min-height:72px; }
   .home-page .building-enhanced .depth-panel h3 { margin-top:4px; font-size:18px; line-height:1.2; }
   .home-page .building-enhanced .building-caption { margin:6px 0 0; font-size:11px; line-height:1.35; max-width:none; }
+}
+/* A small phone held sideways: stacked, the drawing was left a thin strip under the text. Side by
+   side, as on wider screens, it has the whole height of the scene. */
+@media (max-width:759px) and (min-width:540px) and (orientation:landscape) and (max-height:500px) and (prefers-reduced-motion:no-preference) {
+  .home-page .building-enhanced .building-heading { margin-left:0; margin-right:0; }
+  .home-page .building-enhanced .building-layout { flex-direction:row; align-items:center; gap:18px; }
+  .home-page .building-enhanced .building-art { order:0; flex:1 1 0; align-self:stretch; }
+  .home-page .building-enhanced .building-copy { order:1; flex:0 0 54%; padding:0; }
+  .home-page .building-enhanced .company-building { max-height:100%; }
+}
+/* A phone held sideways, or any short and wide window: the panel beside the building is taller
+   than the room the scene has for it, and rose into the heading. Its lines are set a size smaller
+   and the three layers share one row, each with its mark beside its numeral and its name beneath,
+   so the panel sits within the scene. */
+@media (min-width:760px) and (max-height:520px) {
+  .home-page .building-enhanced .depth-panels { min-height:70px; }
+  .home-page .building-enhanced .depth-panel h3 { margin-top:0; font-size:19px; line-height:1.2; }
+  .home-page .building-enhanced .building-caption { margin-bottom:0; max-width:none; font-size:12px; line-height:1.3; }
+  .home-page .building-enhanced .depth-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; max-width:none; margin-top:10px; }
+  .home-page .building-enhanced .depth-choice { display:grid; grid-template-columns:22px minmax(0,1fr); gap:3px 6px; align-items:center; align-content:start; align-self:stretch; min-height:0; padding:5px 4px 7px; text-align:left; }
+  .home-page .building-enhanced .depth-choice svg { grid-area:1 / 1; width:22px; height:22px; margin:0; }
+  .home-page .building-enhanced .depth-choice .depth-choice-number { grid-area:1 / 2; }
+  .home-page .building-enhanced .depth-choice .depth-choice-label { grid-area:2 / 1 / 3 / 3; min-height:0; margin-top:0; line-height:1.25; }
+}
+/* Shorter still (a phone's browser with its bars showing): the heading gives up a little as well. */
+@media (min-width:760px) and (max-height:360px) {
+  .home-page .building-enhanced .building-heading h2 { font-size:22px; line-height:1.12; }
+  .home-page .building-enhanced .building-intro { margin-top:6px; font-size:13px; line-height:1.4; }
+  .home-page .building-enhanced .building-layout { height:calc(100% - 98px); }
+  .home-page .building-enhanced .depth-panels { min-height:62px; }
+  .home-page .building-enhanced .depth-panel h3 { font-size:17px; }
+  .home-page .building-enhanced .depth-choices { margin-top:6px; }
 }
 @media(prefers-reduced-motion:reduce) {
   .thesis-section.thesis-enhanced { height:auto; }

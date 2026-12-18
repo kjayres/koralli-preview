@@ -1,10 +1,11 @@
-import { ORGANIC_CORALS } from './reef-organic.mjs?v=6d2495e014c2';
-import { reefHabitat, reefFloorHeight as floorHeight } from './reef-habitat.mjs?v=6d2495e014c2';
-import { reefTerrain, reefRockFragments } from './reef-terrain.mjs?v=6d2495e014c2';
-import { reefCurrent, reefPlankton } from './reef-current.mjs?v=6d2495e014c2';
-import { movingTurtle } from './reef-turtle.mjs?v=6d2495e014c2';
-import { fishPose } from './reef-fish-motion.mjs?v=6d2495e014c2';
-import { reefSurfaceSteps, reefActorPreparationSteps, paintReefActors, reefInverseDepthAt } from './reef-surface.mjs?v=6d2495e014c2';
+import { ORGANIC_CORALS, buildCorals, buildCoralsGently } from './reef-organic.mjs?v=c06c618d0a3f';
+import { reefHabitat, reefFloorHeight as floorHeight } from './reef-habitat.mjs?v=c06c618d0a3f';
+import { reefTerrain, reefRockFragments } from './reef-terrain.mjs?v=c06c618d0a3f';
+import { reefCurrent, reefPlankton } from './reef-current.mjs?v=c06c618d0a3f';
+import { movingTurtle } from './reef-turtle.mjs?v=c06c618d0a3f';
+import { fishPose } from './reef-fish-motion.mjs?v=c06c618d0a3f';
+import { reefSurfaceSteps, reefActorPreparationSteps, paintReefActors, reefInverseDepthAt } from './reef-surface.mjs?v=c06c618d0a3f';
+import { reefRelic, paintRelic } from './reef-relic.mjs?v=c06c618d0a3f';
 
 const TAU = Math.PI * 2;
 const WATER = [12, 22, 48];
@@ -260,6 +261,9 @@ function rootedOffscreen(object, cam, width) {
   return x < 40 || x > width - 40;
 }
 
+/** A page asks for this once the reef's code has loaded, so the corals are built without holding the page up. */
+export const prepareReefCorals = buildCoralsGently;
+
 export class Reef {
   props = { fish: true, turtles: true };
 
@@ -270,17 +274,22 @@ export class Reef {
 
   *seedReefSteps(s) {
     if (!(s.w > 0 && s.h > 0)) return;
+    buildCorals();
     s.reefCompact = s.w < 600;
     const layout=reefHabitat(s.reefCompact);
     yield;
     const terrain=reefTerrain(s.reefCompact);
     yield;
-    const scene=[...terrain,...reefRockFragments(layout,s.reefCompact)];
+    const rocks=reefRockFragments(layout,s.reefCompact);
+    const scene=[...terrain,...rocks];
     yield;
     for(let i=0;i<layout.length;i++) {
       scene.push(groundScene(null,[prepare(layout[i],i)],s.reefCompact)[1]);
       yield;
     }
+    // The signed stone lies against the front slab. It travels with the scene it belongs to.
+    scene.relic=reefRelic(rocks,s.reefCompact);
+    if(scene.relic)scene.push(...scene.relic.meshes);
     s.reefScene = scene;
     s.reefGeometryStats = {
       meshes: s.reefScene.length,
@@ -402,6 +411,8 @@ export class Reef {
       ctx.beginPath(); ctx.arc(point.x, point.y, point.material === 'fish' ? .85 : s.reefCompact ? .65 : .8, 0, TAU); ctx.fill();
       visibleNodes += 1;
     }
+    // The signature is as still as the stone, so it is painted once with the solids it is cut into.
+    paintRelic(ctx, cam, s.reefScene.relic);
     ctx.restore();
     s.reefFrameStats = { triangles: triangles.length, visibleNodes, fish: this.props.fish === false ? 0 : 4,
       turtles: this.props.turtles === false ? 0 : 2 };

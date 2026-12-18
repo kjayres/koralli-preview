@@ -1,4 +1,5 @@
-import { journalViewportBand } from './journal-viewport.mjs?v=6d2495e014c2';
+import { journalViewportBand } from './journal-viewport.mjs?v=c06c618d0a3f';
+import { thesisPace, THESIS_SCROLL } from './thesis-pace.mjs?v=c06c618d0a3f';
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = n => Math.min(1, Math.max(0, n));
@@ -9,11 +10,13 @@ let updateApproach = () => {};
 let journalState;
 let journalViewportDirty = true;
 const artworkLoaders = {
-  wave: () => import('./art/wave.mjs?v=6d2495e014c2'),
-  approach: () => import('./art/approach.mjs?v=6d2495e014c2'),
-  'work-coral': () => import('./art/coral.mjs?v=6d2495e014c2'),
-  reef: () => import('./art/reef.mjs?v=6d2495e014c2'),
-  'journal-water': () => import('./art/journal-water.mjs?v=6d2495e014c2')
+  wave: () => import('./art/wave.mjs?v=c06c618d0a3f'),
+  approach: () => import('./art/approach.mjs?v=c06c618d0a3f'),
+  chart: () => import('./art/chart.mjs?v=c06c618d0a3f'),
+  strands: () => import('./art/strands.mjs?v=c06c618d0a3f'),
+  'work-coral': () => import('./art/coral.mjs?v=c06c618d0a3f'),
+  reef: () => import('./art/reef.mjs?v=c06c618d0a3f'),
+  'journal-water': () => import('./art/journal-water.mjs?v=c06c618d0a3f')
 };
 
 function artworkFailed(state, error) {
@@ -21,28 +24,18 @@ function artworkFailed(state, error) {
   state.failed = true;
   state.host.classList.remove('art-ready');
   state.host.classList.add('art-failed');
-  if (state.kind === 'reef') restoreReefStill(state);
+  if (state.kind === 'reef') showReefStill(state);
   console.error(`Unable to display ${state.kind} artwork:`, error);
 }
 
-// The reef's SVG still is a 2.6 MB placeholder that only shows until the live reef is ready.
-// The live reef is normally ready well before it scrolls into view, so a still that has not
-// started loading by then is skipped; it comes back if the reef has to re-warm or fails.
-function skipReefStill(state) {
-  const still = state.host.querySelector('.reef-still img');
-  if (!still || still.complete || still.dataset.skipped) return;
-  const sources = [...state.host.querySelectorAll('.reef-still source')];
-  still.dataset.skipped = still.getAttribute('src');
-  sources.forEach(source => { source.dataset.skipped = source.getAttribute('srcset'); source.removeAttribute('srcset'); });
-  still.removeAttribute('src');
-}
-
-function restoreReefStill(state) {
-  const still = state.host.querySelector('.reef-still img');
-  if (!still?.dataset.skipped) return;
-  state.host.querySelectorAll('.reef-still source[data-skipped]').forEach(source => { source.setAttribute('srcset', source.dataset.skipped); delete source.dataset.skipped; });
-  still.setAttribute('src', still.dataset.skipped);
-  delete still.dataset.skipped;
+// The reef's still is a picture of over two megabytes, kept for a browser without scripts and for a
+// reef that cannot be drawn. A working reef never fetches it: until the live reef is ready its place
+// is the deep blue of the section, and the reef then fades up out of that.
+function showReefStill(state) {
+  if (!state.stillMarkup || state.host.querySelector('.reef-still')) return;
+  const template = document.createElement('template');
+  template.innerHTML = state.stillMarkup;
+  state.host.insertBefore(template.content, state.canvas);
 }
 
 function updateJournalViewport() {
@@ -60,7 +53,6 @@ async function warmReefArtwork(state) {
   const isCurrent = () => revision === state.reefRevision && !state.failed && !document.hidden;
   state.reefReady = false;
   state.host.classList.remove('art-ready');
-  restoreReefStill(state);
   try {
     if (state.reef.prewarmReef) {
       if (!await state.reef.prewarmReef(state, isCurrent)) return;
@@ -68,7 +60,6 @@ async function warmReefArtwork(state) {
     if (!isCurrent()) return;
     state.reefReady = true;
     paint(state);
-    skipReefStill(state);
     schedule();
   } catch (error) { if (isCurrent()) artworkFailed(state, error); }
 }
@@ -79,10 +70,12 @@ async function prepareArtwork(state) {
   try {
     state.art = await artworkLoaders[state.kind]();
     if (state.kind === 'reef') {
+      // The corals are built a little at a time; the reef would otherwise build them all in its first step.
+      await state.art.prepareReefCorals?.();
       state.reef = new state.art.Reef();
     }
     if (state.kind === 'journal-water' && document.querySelector('[data-journal-frond], [data-journal-coral]')) {
-      const { initJournalLettering } = await import('./art/journal-lettering.mjs?v=6d2495e014c2');
+      const { initJournalLettering } = await import('./art/journal-lettering.mjs?v=c06c618d0a3f');
       state.updateJournalLettering = initJournalLettering();
     }
     state.loaded = true;
@@ -108,6 +101,9 @@ function paint(state, dt = 0) {
     }
     const options = { reducedMotion: motion.matches, pointer: state.pointer, variant: state.variant };
     if (kind === 'wave') state.art.drawWave(ctx, w, h, state.time, options);
+    // Opening artwork is told where the copy lies over it, and keeps clear of it.
+    if (kind === 'chart') state.art.drawChart(ctx, w, h, state.time, { ...options, quiet: state.quiet });
+    if (kind === 'strands') state.art.drawStrands(ctx, w, h, state.time, { ...options, quiet: state.quiet });
     if (kind === 'approach') {
       const presentation = state.art.drawApproach(ctx, w, h, state.time, { ...options, phase: state.phase || 0 });
       if (presentation) {
@@ -123,7 +119,7 @@ function paint(state, dt = 0) {
       // with the context translating them into the small visible pixel buffer.
       const top = state.viewport.top;
       canvasOffset(state, top);
-      state.art.drawJournalWater(ctx, w, h, state.time, { ...options, viewport: state.viewport });
+      state.art.drawJournalWater(ctx, w, h, state.time, { ...options, viewport: state.viewport, screen: innerHeight });
       if (state.headingVisible || motion.matches) state.updateJournalLettering?.(state.time, options);
     }
     if (kind === 'work-coral') {
@@ -139,7 +135,7 @@ function paint(state, dt = 0) {
         state.reef.stepReef(state);
       }
     }
-    state.host.classList.add('art-ready');
+    if (!state.host.classList.contains('art-ready')) state.host.classList.add('art-ready');
   } catch (error) { artworkFailed(state, error); }
 }
 
@@ -178,7 +174,8 @@ for (const canvas of document.querySelectorAll('canvas[data-art]')) {
   const state = { canvas, host: canvas.parentElement, kind: canvas.dataset.art, w: 0, h: 0, t: 0, time: 0, fraction: 0, visible: false };
   // Reuse the existing no-script description while artwork loads or if it fails.
   const fallback = state.host.querySelector('noscript');
-  if (fallback) {
+  if (fallback && state.kind === 'reef') state.stillMarkup = fallback.textContent;
+  else if (fallback) {
     const template = document.createElement('template');
     template.innerHTML = fallback.textContent;
     state.host.insertBefore(template.content, canvas);
@@ -209,16 +206,30 @@ for (const canvas of document.querySelectorAll('canvas[data-art]')) {
     }, { passive: true });
     hero.addEventListener('pointerleave', () => { state.pointerTarget.strength = 0; });
   }
+  // Copy laid over an opening's artwork: its box within the canvas, measured again whenever either changes.
+  const copy = state.host.querySelector('[data-art-quiet]');
+  const measureQuiet = () => {
+    if (!copy) return false;
+    const host = state.host.getBoundingClientRect(), box = copy.getBoundingClientRect();
+    const quiet = { x: box.left - host.left, y: box.top - host.top, width: box.width, height: box.height };
+    const moved = !state.quiet || Object.keys(quiet).some(key => Math.abs(quiet[key] - state.quiet[key]) > .5);
+    if (moved) state.quiet = quiet;
+    return moved;
+  };
   const resize = () => {
     if (state.failed) return;
     try {
       const rect = state.kind === 'approach'
         ? { width: canvas.parentElement.clientWidth, height: canvas.parentElement.clientHeight }
         : canvas.parentElement.getBoundingClientRect();
+      const quietMoved = measureQuiet();
       const dpr = Math.min(devicePixelRatio || 1, state.kind === 'journal-water' ? 1.5 : 2);
       const bufferHeight = state.kind === 'journal-water'
         ? journalViewportBand(rect.height, rect.top, innerHeight).height : rect.height;
-      if (state.w === rect.width && state.h === rect.height && state.dpr === dpr && state.bufferHeight === bufferHeight) return;
+      if (state.w === rect.width && state.h === rect.height && state.dpr === dpr && state.bufferHeight === bufferHeight) {
+        if (quietMoved) paint(state);
+        return;
+      }
       state.w = rect.width;
       state.h = rect.height;
       state.dpr = dpr;
@@ -235,7 +246,9 @@ for (const canvas of document.querySelectorAll('canvas[data-art]')) {
       else paint(state);
     } catch (error) { artworkFailed(state, error); }
   };
-  new ResizeObserver(resize).observe(canvas.parentElement);
+  const resized = new ResizeObserver(resize);
+  resized.observe(canvas.parentElement);
+  if (copy) resized.observe(copy);
   if (state.kind === 'journal-water') addEventListener('resize', resize);
   new IntersectionObserver(entries => {
     state.visible = entries[0].isIntersecting;
@@ -246,7 +259,8 @@ for (const canvas of document.querySelectorAll('canvas[data-art]')) {
   }).observe(state.kind === 'journal-water' ? state.host : canvas);
   canvasStates.push(state);
   resize();
-  if (state.kind === 'wave' || state.kind === 'journal-water') prepareArtwork(state);
+  // Artwork at the head of a page is on screen from the start, so it is prepared at once.
+  if (['wave', 'journal-water', 'chart', 'strands'].includes(state.kind)) prepareArtwork(state);
   else {
     const nearby = new IntersectionObserver(entries => {
       if (!entries[0].isIntersecting) return;
@@ -257,7 +271,7 @@ for (const canvas of document.querySelectorAll('canvas[data-art]')) {
   }
 }
 
-if (document.querySelector('[data-approach]')) import('./approach-view.mjs?v=6d2495e014c2').then(({ initApproach }) => {
+if (document.querySelector('[data-approach]')) import('./approach-view.mjs?v=c06c618d0a3f').then(({ initApproach }) => {
   updateApproach = initApproach(phase => {
     const state = canvasStates.find(item => item.kind === 'approach');
     if (!state) return;
@@ -395,7 +409,7 @@ depths.forEach((button, i) => button.addEventListener('click', () => {
   scrollTo({ top, behavior: 'smooth' });
 }));
 
-if (building && svg) import('./art/building.mjs?v=6d2495e014c2').then(module => {
+if (building && svg) import('./art/building.mjs?v=c06c618d0a3f').then(module => {
   preserveReadingPosition(() => {
     // First prove the renderer works while the complete static copy is still present.
     module.updateBuilding(svg, 0, motion.matches);
@@ -417,9 +431,10 @@ function updateThesisScroll() {
   }
   const rect = thesisStage.getBoundingClientRect();
   if (rect.top > innerHeight || rect.bottom < 0) return;
-  const startTop = innerHeight * 0.42;
+  // The first card fills in as the section rises into view, so it is whole when the section is held.
+  const startTop = innerHeight * THESIS_SCROLL.from;
   const endTop = -(rect.height - innerHeight);
-  thesisProgress = clamp((startTop - rect.top) / Math.max(1, startTop - endTop));
+  thesisProgress = thesisPace(clamp((startTop - rect.top) / Math.max(1, startTop - endTop)));
   renderThesis(thesisProgress, thesisTime, false);
 }
 if (thesisStage) {
@@ -429,7 +444,7 @@ if (thesisStage) {
     if (thesisVisible) updateThesisScroll();
     schedule();
   }).observe(thesisStage);
-  import('./art/thesis-cards.mjs?v=6d2495e014c2').then(({ initThesisCards }) => {
+  import('./art/thesis-cards.mjs?v=c06c618d0a3f').then(({ initThesisCards }) => {
     renderThesis = initThesisCards(thesisStage);
     updateThesisScroll();
     schedule();
@@ -445,7 +460,7 @@ function seaIsDarkAt(y) {
   return within(chamber) && chamber.dataset.depthTheme === '1';
 }
 if (seaAnchor) {
-  import('./sea-anchor.mjs?v=6d2495e014c2')
+  import('./sea-anchor.mjs?v=c06c618d0a3f')
     .then(({ initSeaAnchor }) => { updateSeaAnchor = initSeaAnchor(seaAnchor, { darkAt: seaIsDarkAt }); })
     .catch(error => console.error('Unable to initialise the anchor:', error));
 }
@@ -454,7 +469,7 @@ if (seaAnchor) {
 const depthGauge = document.querySelector('.depth-gauge');
 let updateDepthGauge = () => {};
 if (depthGauge) {
-  import('./depth-gauge.mjs?v=6d2495e014c2')
+  import('./depth-gauge.mjs?v=c06c618d0a3f')
     .then(({ initDepthGauge }) => { updateDepthGauge = initDepthGauge(depthGauge, { building, motion, darkAt: seaIsDarkAt }); })
     .catch(error => console.error('Unable to initialise the depth gauge:', error));
 }
@@ -462,7 +477,7 @@ if (depthGauge) {
 // A hermit crab under a stone at the foot of Views from the Reef.
 const reefCrab = document.querySelector('[data-reef-crab]');
 if (reefCrab) {
-  import('./reef-crab.mjs?v=6d2495e014c2')
+  import('./reef-crab.mjs?v=c06c618d0a3f')
     .then(({ initReefCrab }) => initReefCrab(reefCrab))
     .catch(error => console.error('Unable to initialise the hermit crab:', error));
 }
@@ -515,11 +530,11 @@ document.querySelectorAll('.site-header nav a').forEach(link => {
 });
 if (tracksScroll) onScroll();
 
-// Loading the reef's code builds its meshes, a brief pause that would otherwise land mid-scroll
-// through the building. Load it in the quiet moment after the page has finished loading instead.
+// The reef's code is loaded, and its coral meshes built a few at a time, in the quiet moment after the
+// page has finished loading, so the reef is ready long before it is scrolled to.
 if (document.querySelector('canvas[data-art="reef"]')) {
   addEventListener('load', () => {
-    const preload = () => artworkLoaders.reef().catch(() => {});
+    const preload = () => artworkLoaders.reef().then(art => art.prepareReefCorals?.()).catch(() => {});
     if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 2500 });
     else setTimeout(preload, 1200);
   }, { once: true });
